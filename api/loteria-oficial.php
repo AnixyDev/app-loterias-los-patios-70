@@ -28,6 +28,16 @@ const GAME_IDS = [
 // de décimo, con una estructura de premios distinta (ver check_nacional).
 const GAME_ID_NACIONAL = 'LNAC';
 
+// Juegos deportivos/hípicos: SOLO se muestran resultados (no hay comprobador).
+// game_id de SELAE: La Quiniela=LAQU, El Quinigol=QGOL, Lototurf=LOTU,
+// Quíntuple Plus=QUPL. Se sirven por el mismo buscadorSorteos.
+const GAME_IDS_EXTRA = [
+    'quiniela'  => 'LAQU',
+    'quinigol'  => 'QGOL',
+    'lototurf'  => 'LOTU',
+    'quintuple' => 'QUPL',
+];
+
 // ===========================================================================
 //  LÓGICA (pura, testeable sin red)
 // ===========================================================================
@@ -316,6 +326,60 @@ function map_result(string $game, array $s): array {
     ];
 }
 
+/**
+ * Normaliza un sorteo de los juegos "solo resultados" (Quiniela, Quinigol,
+ * Lototurf, Quíntuple) a la forma que entiende el Historial del frontend.
+ * No comprueba premios: muestra la combinación / los partidos y el escrutinio.
+ */
+function map_result_extra(string $game, array $s): array {
+    $tiers = [];
+    foreach (($s['escrutinio'] ?? []) as $c) {
+        $tiers[] = [
+            'category' => preg_replace('/\s+/', ' ', trim((string)($c['tipo'] ?? ''))),
+            'winners'  => (string)($c['ganadores'] ?? ''),
+            'prize'    => (string)($c['premio'] ?? ''),
+        ];
+    }
+    $out = [
+        'date'        => fmt_fecha((string)($s['fecha_sorteo'] ?? '')),
+        'jackpot'     => (string)($s['premio_bote'] ?? ''),
+        'jornada'     => isset($s['jornada']) ? (string)$s['jornada'] : null,
+        'combinacion' => preg_replace('/\s+/', ' ', trim((string)($s['combinacion'] ?? ''))),
+        'mainNumbers' => [],
+        'prizeTiers'  => $tiers,
+    ];
+
+    // Quiniela / Quinigol: apuesta deportiva → lista de partidos con signo.
+    if ($game === 'quiniela' || $game === 'quinigol') {
+        $matches = [];
+        foreach (($s['partidos'] ?? []) as $p) {
+            $matches[] = [
+                'local'     => trim((string)($p['local'] ?? '')),
+                'visitante' => trim((string)($p['visitante'] ?? '')),
+                'marcador'  => trim((string)($p['marcador'] ?? '')),
+                'signo'     => preg_replace('/\s+/', '', (string)($p['signo'] ?? '')),
+            ];
+        }
+        $out['matches'] = $matches;
+        return $out;
+    }
+
+    // Lototurf / Quíntuple: números ganadores + caballo (+ reintegro en Lototurf).
+    $comb    = (string)($s['combinacion'] ?? '');
+    $caballo = preg_match('/C\((\d+)\)/', $comb, $m) ? (int)$m[1] : null;
+    $reint   = preg_match('/R\((\d+)\)/', $comb, $m) ? (int)$m[1] : null;
+    $head    = preg_split('/[CR]\(/', $comb)[0];
+    preg_match_all('/\d{1,2}/', $head, $mm);
+    $out['mainNumbers'] = array_map('intval', $mm[0]);
+
+    if ($game === 'lototurf') {
+        $out['extraInfo'] = 'Caballo ganador: ' . ($caballo ?? '—') . '  ·  Reintegro: ' . ($reint ?? '—');
+    } elseif ($caballo !== null) {
+        $out['extraInfo'] = 'Caballo: ' . $caballo;
+    }
+    return $out;
+}
+
 /** Un sorteo de SELAE -> forma FeaturedResult (banner Destacados). */
 function map_featured(string $game, array $s): array {
     $d = parse_combinacion($game, (string)($s['combinacion'] ?? ''));
@@ -457,6 +521,31 @@ function selae_http(string $targetUrl): array {
 }
 
 /**
+ * Interpreta la respuesta del proxy como JSON, tolerando que venga envuelta.
+ *
+ * ScrapingAnt en modo navegador (browser=true) ejecuta un navegador real para
+ * superar el antibot de Akamai; al pedir un endpoint JSON, el navegador muestra
+ * el JSON dentro de una página HTML (<html><body><pre>…JSON…</pre></body></html>).
+ * El cuerpo que recibimos es, por tanto, HTML y json_decode directo falla. Aquí
+ * intentamos primero el JSON tal cual (por si el proxy devuelve crudo) y, si no,
+ * extraemos el contenido del <pre> (o quitamos etiquetas) y lo decodificamos.
+ */
+function proxy_json_decode(string $body): ?array {
+    $decoded = json_decode($body, true);
+    if (is_array($decoded)) return $decoded;
+
+    $inner = $body;
+    if (preg_match('/<pre[^>]*>(.*)<\/pre>/is', $body, $m)) {
+        $inner = $m[1];
+    } elseif (stripos($body, '<') !== false) {
+        $inner = strip_tags($body);
+    }
+    $inner = html_entity_decode($inner, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $decoded = json_decode(trim($inner), true);
+    return is_array($decoded) ? $decoded : null;
+}
+
+/**
  * Descarga de SELAE los sorteos de un juego en un rango (YYYYMMDD), con caché
  * en disco (CACHE_TTL) para no repetir llamadas ni abusar de SELAE/Akamai.
  *
@@ -495,7 +584,7 @@ function fetch_selae(string $gameId, string $fromYmd, string $toYmd, ?string $ca
 
     $data = null;
     if ($r['code'] >= 200 && $r['code'] < 300 && $r['body'] !== '') {
-        $decoded = json_decode($r['body'], true);
+        $decoded = proxy_json_decode($r['body']);
         if (is_array($decoded)) $data = $decoded;
     }
 
@@ -660,14 +749,16 @@ if ($action === 'checkTicket') {
 if ($action === 'getResults') {
     $game = (string)($p['game'] ?? '');
     $date = (string)($p['date'] ?? '');
-    $gameId = GAME_IDS[$game] ?? '';
+    $esExtra = isset(GAME_IDS_EXTRA[$game]);
+    $gameId  = $esExtra ? GAME_IDS_EXTRA[$game] : (GAME_IDS[$game] ?? '');
     if ($gameId === '') { http_response_code(400); echo json_encode(['error' => 'Juego no válido.']); exit; }
     $claveCache = null;
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) { $from = $to = str_replace('-', '', $date); }
     else { $from = $hace; $to = $hoy; $claveCache = "latest|{$gameId}"; }
     $data = fetch_selae($gameId, $from, $to, $claveCache);
     if ($data === null) { http_response_code(502); echo json_encode(['error' => 'No se pudieron obtener los resultados.']); exit; }
-    echo json_encode(array_map(fn($s) => map_result($game, $s), array_slice($data, 0, 3)), JSON_UNESCAPED_UNICODE);
+    $mapper = $esExtra ? fn($s) => map_result_extra($game, $s) : fn($s) => map_result($game, $s);
+    echo json_encode(array_map($mapper, array_slice($data, 0, 3)), JSON_UNESCAPED_UNICODE);
     exit;
 }
 
