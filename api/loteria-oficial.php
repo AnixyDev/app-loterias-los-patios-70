@@ -459,9 +459,19 @@ function selae_http(string $targetUrl): array {
 /**
  * Descarga de SELAE los sorteos de un juego en un rango (YYYYMMDD), con caché
  * en disco (CACHE_TTL) para no repetir llamadas ni abusar de SELAE/Akamai.
+ *
+ * $cacheKey (opcional): identidad fija de la caché. Las vistas "del día"
+ * (Destacados, Ticker, Historial último) usan un rango que incluye la fecha de
+ * hoy; si la clave dependiera de la fecha, a medianoche cambiaría, la caché del
+ * día anterior quedaría huérfana y, si el proxy falla justo entonces, no habría
+ * copia a la que recurrir. Pasando una clave estable como "latest|EMIL" la
+ * caché se reutiliza entre días y el fallback sigue sirviendo lo último conocido.
+ * Para fechas concretas (comprobar un boleto) NO se pasa: cada fecha es un
+ * resultado final distinto y se cachea por su propia clave.
  */
-function fetch_selae(string $gameId, string $fromYmd, string $toYmd): ?array {
-    $cacheFile = cache_dir() . '/' . md5("{$gameId}|{$fromYmd}|{$toYmd}") . '.json';
+function fetch_selae(string $gameId, string $fromYmd, string $toYmd, ?string $cacheKey = null): ?array {
+    $clave = $cacheKey ?? "{$gameId}|{$fromYmd}|{$toYmd}";
+    $cacheFile = cache_dir() . '/' . md5($clave) . '.json';
 
     // 1) ¿Hay copia en caché? La leemos una vez y la guardamos como "último
     //    recurso" por si luego falla la llamada (ver paso 4).
@@ -518,7 +528,7 @@ if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === 'warm') {
     $hace = date('Ymd', strtotime('-16 days'));
     $ok = 0; $fallos = 0;
     foreach (GAME_IDS as $nombre => $gid) {
-        $data = fetch_selae($gid, $hace, $hoy);
+        $data = fetch_selae($gid, $hace, $hoy, "latest|{$gid}");
         if (is_array($data) && !empty($data)) {
             $ok++;
             echo "[OK]    {$nombre} ({$gid}): " . count($data) . " sorteos\n";
@@ -652,9 +662,10 @@ if ($action === 'getResults') {
     $date = (string)($p['date'] ?? '');
     $gameId = GAME_IDS[$game] ?? '';
     if ($gameId === '') { http_response_code(400); echo json_encode(['error' => 'Juego no válido.']); exit; }
+    $claveCache = null;
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) { $from = $to = str_replace('-', '', $date); }
-    else { $from = $hace; $to = $hoy; }
-    $data = fetch_selae($gameId, $from, $to);
+    else { $from = $hace; $to = $hoy; $claveCache = "latest|{$gameId}"; }
+    $data = fetch_selae($gameId, $from, $to, $claveCache);
     if ($data === null) { http_response_code(502); echo json_encode(['error' => 'No se pudieron obtener los resultados.']); exit; }
     echo json_encode(array_map(fn($s) => map_result($game, $s), array_slice($data, 0, 3)), JSON_UNESCAPED_UNICODE);
     exit;
@@ -664,7 +675,7 @@ if ($action === 'getResults') {
 if ($action === 'getFeatured') {
     $out = [];
     foreach (JUEGOS_DESTACADOS as $g) {
-        $data = fetch_selae(GAME_IDS[$g], $hace, $hoy);
+        $data = fetch_selae(GAME_IDS[$g], $hace, $hoy, "latest|" . GAME_IDS[$g]);
         if (!empty($data)) $out[] = map_featured($g, $data[0]);
     }
     echo json_encode($out, JSON_UNESCAPED_UNICODE);
@@ -675,7 +686,7 @@ if ($action === 'getFeatured') {
 if ($action === 'getTicker') {
     $out = [];
     foreach (JUEGOS_TICKER as $g) {
-        $data = fetch_selae(GAME_IDS[$g], $hace, $hoy);
+        $data = fetch_selae(GAME_IDS[$g], $hace, $hoy, "latest|" . GAME_IDS[$g]);
         if (!empty($data)) $out[] = map_ticker($g, $data[0]);
     }
     echo json_encode($out, JSON_UNESCAPED_UNICODE);
