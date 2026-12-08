@@ -18,10 +18,16 @@ return [
     // va la URL de SELAE. Déjalo vacío para llamar directo (sirve en local).
     //
     // Ejemplos (sustituye TU_CLAVE):
-    //   ScraperAPI:  'https://api.scraperapi.com/?api_key=TU_CLAVE&url={url}'
+    //   ScrapingAnt (recomendado, 10.000 créditos/mes gratis, sin tarjeta):
+    //     'https://api.scrapingant.com/v2/general?url={url}&x-api-key=TU_CLAVE&browser=false'
+    //     browser=false = 1 crédito/petición (SELAE devuelve JSON, no hace falta
+    //     render). Si Akamai lo bloqueara, prueba browser=true o añade
+    //     &proxy_type=residential (cuestan más créditos).
+    //   ScraperAPI (1.000 créditos/mes gratis):
+    //     'https://api.scraperapi.com/?api_key=TU_CLAVE&url={url}'
     //     (si sigue dando 403, prueba a añadir &ultra_premium=true)
-    //   ZenRows:     'https://api.zenrows.com/v1/?apikey=TU_CLAVE&url={url}&antibot=true'
+    //   ZenRows:  'https://api.zenrows.com/v1/?apikey=TU_CLAVE&url={url}&antibot=true'
     //
-    // Con la caché de 20 min, el consumo es bajo: un plan gratuito suele bastar.
+    // Con la caché larga (CACHE_TTL), el consumo es bajo: un plan gratuito basta.
     'selae_proxy' => '',
 ];
