@@ -18,6 +18,17 @@ export interface LotteryGame {
     };
     displayType: 'balls' | 'ticket';
     urlSlug: string;
+    // Juegos que SOLO muestran resultados (Quiniela, Quinigol, Lototurf,
+    // Quíntuple): aparecen en el Historial pero no en el Comprobador.
+    resultsOnly?: boolean;
+}
+
+// Un partido de una apuesta deportiva (Quiniela / Quinigol).
+export interface MatchResult {
+    local: string;
+    visitante: string;
+    marcador: string;
+    signo: string;
 }
 
 export interface PrizeTier {
@@ -34,6 +45,11 @@ export interface LotteryResult {
     specialNumbers?: (string | number)[] | string | number;
     prizeLocation?: string;
     prizeTiers?: PrizeTier[];
+    // Juegos "solo resultados":
+    jornada?: string | null;        // jornada deportiva (Quiniela / Quinigol)
+    combinacion?: string;           // combinación en bruto
+    extraInfo?: string;             // p. ej. "Caballo ganador: 10 · Reintegro: 5"
+    matches?: MatchResult[];        // partidos (Quiniela / Quinigol)
 }
 
 export interface FeaturedResult {

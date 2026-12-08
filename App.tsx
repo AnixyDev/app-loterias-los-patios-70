@@ -10,7 +10,9 @@ import { LOTTERY_GAMES } from './constants';
 import { fetchFeaturedOficial, fetchTickerOficial, fetchResultsOficial, esJuegoOficial } from './services/loteriaOficial';
 
 // Juegos con historial de resultados oficiales (los de combinación).
-const JUEGOS_CON_RESULTADOS = LOTTERY_GAMES.filter((g) => esJuegoOficial(g.id));
+// El Historial muestra los juegos con comprobador oficial MÁS los juegos
+// "solo resultados" (Quiniela, Quinigol, Lototurf, Quíntuple).
+const JUEGOS_CON_RESULTADOS = LOTTERY_GAMES.filter((g) => esJuegoOficial(g.id) || g.resultsOnly);
 import { 
     LotteryGame, 
     LotteryResult,

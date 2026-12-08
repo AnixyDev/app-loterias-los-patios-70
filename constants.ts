@@ -79,6 +79,43 @@ export const LOTTERY_GAMES: LotteryGame[] = [
         displayType: 'ticket',
         urlSlug: 'loteria-nacional',
     },
+    // --- Juegos "solo resultados" (aparecen en Historial, no en Comprobador) ---
+    {
+        id: 'quiniela',
+        name: 'La Quiniela',
+        numbersToPick: 15,
+        maxNumber: 0,
+        displayType: 'balls',
+        urlSlug: 'la-quiniela',
+        resultsOnly: true,
+    },
+    {
+        id: 'quinigol',
+        name: 'El Quinigol',
+        numbersToPick: 6,
+        maxNumber: 0,
+        displayType: 'balls',
+        urlSlug: 'el-quinigol',
+        resultsOnly: true,
+    },
+    {
+        id: 'lototurf',
+        name: 'Lototurf',
+        numbersToPick: 6,
+        maxNumber: 31,
+        displayType: 'balls',
+        urlSlug: 'lototurf',
+        resultsOnly: true,
+    },
+    {
+        id: 'quintuple',
+        name: 'Quíntuple Plus',
+        numbersToPick: 5,
+        maxNumber: 12,
+        displayType: 'balls',
+        urlSlug: 'quintuple-plus',
+        resultsOnly: true,
+    },
 ];
 
 // Imágenes de fondo (textura sutil) de las tarjetas de destacados.
