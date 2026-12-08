@@ -521,6 +521,31 @@ function selae_http(string $targetUrl): array {
 }
 
 /**
+ * Interpreta la respuesta del proxy como JSON, tolerando que venga envuelta.
+ *
+ * ScrapingAnt en modo navegador (browser=true) ejecuta un navegador real para
+ * superar el antibot de Akamai; al pedir un endpoint JSON, el navegador muestra
+ * el JSON dentro de una página HTML (<html><body><pre>…JSON…</pre></body></html>).
+ * El cuerpo que recibimos es, por tanto, HTML y json_decode directo falla. Aquí
+ * intentamos primero el JSON tal cual (por si el proxy devuelve crudo) y, si no,
+ * extraemos el contenido del <pre> (o quitamos etiquetas) y lo decodificamos.
+ */
+function proxy_json_decode(string $body): ?array {
+    $decoded = json_decode($body, true);
+    if (is_array($decoded)) return $decoded;
+
+    $inner = $body;
+    if (preg_match('/<pre[^>]*>(.*)<\/pre>/is', $body, $m)) {
+        $inner = $m[1];
+    } elseif (stripos($body, '<') !== false) {
+        $inner = strip_tags($body);
+    }
+    $inner = html_entity_decode($inner, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $decoded = json_decode(trim($inner), true);
+    return is_array($decoded) ? $decoded : null;
+}
+
+/**
  * Descarga de SELAE los sorteos de un juego en un rango (YYYYMMDD), con caché
  * en disco (CACHE_TTL) para no repetir llamadas ni abusar de SELAE/Akamai.
  *
@@ -559,7 +584,7 @@ function fetch_selae(string $gameId, string $fromYmd, string $toYmd, ?string $ca
 
     $data = null;
     if ($r['code'] >= 200 && $r['code'] < 300 && $r['body'] !== '') {
-        $decoded = json_decode($r['body'], true);
+        $decoded = proxy_json_decode($r['body']);
         if (is_array($decoded)) $data = $decoded;
     }
 
