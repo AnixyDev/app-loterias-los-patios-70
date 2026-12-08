@@ -26,3 +26,6 @@ dist-ssr
 # Config con la clave de Gemini (NUNCA subir)
 api/config.php
 .env.local
+
+# Caché del backend SELAE (se crea en el servidor)
+api/cache/

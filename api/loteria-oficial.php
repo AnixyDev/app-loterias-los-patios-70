@@ -339,15 +339,25 @@ function map_ticker(string $game, array $s): array {
 }
 
 const SELAE_UA  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const CACHE_TTL       = 10800;  // 3 horas: un resultado publicado ya no cambia,
-                                // así se llama mucho menos al proxy (ahorra créditos).
+const CACHE_TTL       = 25200;  // 7 horas: un resultado publicado ya no cambia. El
+                                // "calentador" (cron, modo warm) refresca la caché
+                                // cada ~6 h, así las visitas casi nunca llaman al
+                                // proxy antibot (ahorra créditos de ScraperAPI).
 const CACHE_TTL_VACIO = 900;    // 15 min cuando aún no hay resultados (sorteo
                                 // reciente sin publicar): para que aparezcan pronto.
 
 /** Carpeta de caché (se crea si no existe). */
 function cache_dir(): string {
-    $dir = sys_get_temp_dir() . '/selae_cache';
-    if (!is_dir($dir)) @mkdir($dir, 0700, true);
+    // Carpeta FIJA junto a este script, para que el sitio (web) y el calentador
+    // (cron/CLI) compartan SIEMPRE la misma caché. Antes se usaba el tmp del
+    // sistema, que puede ser distinto entre la web y la línea de comandos y
+    // haría que el cron calentara una caché que la web no lee.
+    $dir = __DIR__ . '/cache';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0755, true);
+        // La caché no debe ser accesible desde el navegador.
+        @file_put_contents($dir . '/.htaccess', "Require all denied\n");
+    }
     return $dir;
 }
 
@@ -494,6 +504,32 @@ function fetch_selae(string $gameId, string $fromYmd, string $toYmd): ?array {
 // Si se incluye este archivo desde un test (define LOTERIA_OFICIAL_LIB antes de
 // requerirlo), cargamos solo las funciones y no ejecutamos los dispatchers.
 if (defined('LOTERIA_OFICIAL_LIB')) return;
+
+// ===========================================================================
+//  MODO WARM (CLI) — "calentador" de caché, pensado para un cron.
+//  Consulta SELAE una sola vez por juego (las MISMAS claves de caché que usan
+//  Destacados, Ticker e Historial) y guarda el resultado. Ejecutándolo unas
+//  pocas veces al día, las visitas leen siempre de caché y el proxy antibot
+//  se usa al mínimo (ahorra créditos de ScraperAPI).
+//    php loteria-oficial.php warm
+// ===========================================================================
+if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === 'warm') {
+    $hoy  = date('Ymd');
+    $hace = date('Ymd', strtotime('-16 days'));
+    $ok = 0; $fallos = 0;
+    foreach (GAME_IDS as $nombre => $gid) {
+        $data = fetch_selae($gid, $hace, $hoy);
+        if (is_array($data) && !empty($data)) {
+            $ok++;
+            echo "[OK]    {$nombre} ({$gid}): " . count($data) . " sorteos\n";
+        } else {
+            $fallos++;
+            echo "[FALLO] {$nombre} ({$gid}): sin datos (¿proxy sin crédito o SELAE caído?)\n";
+        }
+    }
+    echo "Cache calentada: {$ok} OK, {$fallos} fallos — " . date('Y-m-d H:i:s') . "\n";
+    exit($fallos > 0 ? 1 : 0);
+}
 
 // ===========================================================================
 //  MODO DUMP (CLI, con red) — vuelca el JSON crudo de SELAE para un game_id.
