@@ -107,6 +107,9 @@ const ResultsHistory: React.FC<ResultsHistoryProps> = ({ games, history, isLoadi
                             <div>
                                 <p className="text-lg font-bold text-brand-gold">{result.date}</p>
                                 <p className="text-sm text-gray-300">Bote: <span className="font-semibold">{formatCurrency(result.jackpot)}</span></p>
+                                {result.jornada && (
+                                    <p className="text-xs text-gray-400 mt-0.5">Jornada {result.jornada}</p>
+                                )}
                             </div>
                             {result.nextJackpot && (
                                 <div className="text-right">
@@ -128,6 +131,27 @@ const ResultsHistory: React.FC<ResultsHistoryProps> = ({ games, history, isLoadi
                                 </span>
                             ))}
                         </div>
+
+                        {result.extraInfo && (
+                            <p className="text-sm font-medium text-gray-200 mb-3">{result.extraInfo}</p>
+                        )}
+
+                        {result.matches && result.matches.length > 0 && (
+                            <div className="mb-3 overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <tbody>
+                                        {result.matches.map((m, i) => (
+                                            <tr key={i} className="border-b border-white/5">
+                                                <td className="py-1 pr-2 text-right text-gray-200">{m.local}</td>
+                                                <td className="py-1 px-2 text-center font-mono text-gray-100 whitespace-nowrap">{m.marcador || '—'}</td>
+                                                <td className="py-1 pl-2 text-gray-200">{m.visitante}</td>
+                                                <td className="py-1 pl-3 text-center font-bold text-brand-gold">{m.signo}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
 
                          {result.prizeLocation && (
                              <p className="text-sm text-gray-300 mb-3">

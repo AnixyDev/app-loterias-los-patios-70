@@ -28,6 +28,16 @@ const GAME_IDS = [
 // de décimo, con una estructura de premios distinta (ver check_nacional).
 const GAME_ID_NACIONAL = 'LNAC';
 
+// Juegos deportivos/hípicos: SOLO se muestran resultados (no hay comprobador).
+// game_id de SELAE: La Quiniela=LAQU, El Quinigol=QGOL, Lototurf=LOTU,
+// Quíntuple Plus=QUPL. Se sirven por el mismo buscadorSorteos.
+const GAME_IDS_EXTRA = [
+    'quiniela'  => 'LAQU',
+    'quinigol'  => 'QGOL',
+    'lototurf'  => 'LOTU',
+    'quintuple' => 'QUPL',
+];
+
 // ===========================================================================
 //  LÓGICA (pura, testeable sin red)
 // ===========================================================================
@@ -314,6 +324,60 @@ function map_result(string $game, array $s): array {
         'specialNumbers' => especiales_display($game, $d),
         'prizeTiers'     => $tiers,
     ];
+}
+
+/**
+ * Normaliza un sorteo de los juegos "solo resultados" (Quiniela, Quinigol,
+ * Lototurf, Quíntuple) a la forma que entiende el Historial del frontend.
+ * No comprueba premios: muestra la combinación / los partidos y el escrutinio.
+ */
+function map_result_extra(string $game, array $s): array {
+    $tiers = [];
+    foreach (($s['escrutinio'] ?? []) as $c) {
+        $tiers[] = [
+            'category' => preg_replace('/\s+/', ' ', trim((string)($c['tipo'] ?? ''))),
+            'winners'  => (string)($c['ganadores'] ?? ''),
+            'prize'    => (string)($c['premio'] ?? ''),
+        ];
+    }
+    $out = [
+        'date'        => fmt_fecha((string)($s['fecha_sorteo'] ?? '')),
+        'jackpot'     => (string)($s['premio_bote'] ?? ''),
+        'jornada'     => isset($s['jornada']) ? (string)$s['jornada'] : null,
+        'combinacion' => preg_replace('/\s+/', ' ', trim((string)($s['combinacion'] ?? ''))),
+        'mainNumbers' => [],
+        'prizeTiers'  => $tiers,
+    ];
+
+    // Quiniela / Quinigol: apuesta deportiva → lista de partidos con signo.
+    if ($game === 'quiniela' || $game === 'quinigol') {
+        $matches = [];
+        foreach (($s['partidos'] ?? []) as $p) {
+            $matches[] = [
+                'local'     => trim((string)($p['local'] ?? '')),
+                'visitante' => trim((string)($p['visitante'] ?? '')),
+                'marcador'  => trim((string)($p['marcador'] ?? '')),
+                'signo'     => preg_replace('/\s+/', '', (string)($p['signo'] ?? '')),
+            ];
+        }
+        $out['matches'] = $matches;
+        return $out;
+    }
+
+    // Lototurf / Quíntuple: números ganadores + caballo (+ reintegro en Lototurf).
+    $comb    = (string)($s['combinacion'] ?? '');
+    $caballo = preg_match('/C\((\d+)\)/', $comb, $m) ? (int)$m[1] : null;
+    $reint   = preg_match('/R\((\d+)\)/', $comb, $m) ? (int)$m[1] : null;
+    $head    = preg_split('/[CR]\(/', $comb)[0];
+    preg_match_all('/\d{1,2}/', $head, $mm);
+    $out['mainNumbers'] = array_map('intval', $mm[0]);
+
+    if ($game === 'lototurf') {
+        $out['extraInfo'] = 'Caballo ganador: ' . ($caballo ?? '—') . '  ·  Reintegro: ' . ($reint ?? '—');
+    } elseif ($caballo !== null) {
+        $out['extraInfo'] = 'Caballo: ' . $caballo;
+    }
+    return $out;
 }
 
 /** Un sorteo de SELAE -> forma FeaturedResult (banner Destacados). */
@@ -660,14 +724,16 @@ if ($action === 'checkTicket') {
 if ($action === 'getResults') {
     $game = (string)($p['game'] ?? '');
     $date = (string)($p['date'] ?? '');
-    $gameId = GAME_IDS[$game] ?? '';
+    $esExtra = isset(GAME_IDS_EXTRA[$game]);
+    $gameId  = $esExtra ? GAME_IDS_EXTRA[$game] : (GAME_IDS[$game] ?? '');
     if ($gameId === '') { http_response_code(400); echo json_encode(['error' => 'Juego no válido.']); exit; }
     $claveCache = null;
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) { $from = $to = str_replace('-', '', $date); }
     else { $from = $hace; $to = $hoy; $claveCache = "latest|{$gameId}"; }
     $data = fetch_selae($gameId, $from, $to, $claveCache);
     if ($data === null) { http_response_code(502); echo json_encode(['error' => 'No se pudieron obtener los resultados.']); exit; }
-    echo json_encode(array_map(fn($s) => map_result($game, $s), array_slice($data, 0, 3)), JSON_UNESCAPED_UNICODE);
+    $mapper = $esExtra ? fn($s) => map_result_extra($game, $s) : fn($s) => map_result($game, $s);
+    echo json_encode(array_map($mapper, array_slice($data, 0, 3)), JSON_UNESCAPED_UNICODE);
     exit;
 }
 
